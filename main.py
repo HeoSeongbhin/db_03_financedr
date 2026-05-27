@@ -1,128 +1,25 @@
 import flet as ft
-import duckdb
-import pandas as pd
-import FinanceDataReader as fdr
 
-# =========================================================
-# region: DuckDB Database Operations
-# =========================================================
+from views.asset_view import create_asset_tab
+from views.account_view import create_account_tab
+from views.holding_view import create_holding_tab
+from views.price_view import create_price_tab
+from views.join_view import create_join_tab
 
-def create_table(con):
+from repository import (
+    get_connection,
+    find_assets_by_keyword,
+)
 
-    print("[INFO] DuckDB 테이블 생성 시작")
-
-    query = """
-    CREATE TABLE IF NOT EXISTS asset (
-        ticker VARCHAR NOT NULL PRIMARY KEY,
-        name VARCHAR,
-        type VARCHAR,
-        country VARCHAR
-    );
-    """
-
-    con.execute(query)
-
-    print("[INFO] DuckDB 테이블 생성 완료")
-
-
-def get_assets_count(con):
-
-    return con.execute(
-        "SELECT COUNT(*) FROM asset"
-    ).fetchone()[0]
-
-
-def save_assets(con, df):
-
-    print("[INFO] asset 저장 시작")
-
-    con.execute(
-        "INSERT OR IGNORE INTO asset SELECT * FROM df"
-    )
-
-    print("[INFO] asset 저장 완료")
-
-
-def find_assets_by_keyword(con, keyword):
-
-    if not keyword or not keyword.strip():
-
-        return con.execute("""
-            SELECT *
-            FROM asset
-            ORDER BY country, name
-            LIMIT 200
-        """).df()
-
-    query = """
-        SELECT *
-        FROM asset
-        WHERE name ILIKE ?
-        OR ticker ILIKE ?
-        LIMIT 200
-    """
-
-    search_str = f"%{keyword}%"
-
-    return con.execute(
-        query,
-        [search_str, search_str]
-    ).df()
-
-# endregion
-
-
-# =========================================================
-# region: FinanceDataReader
-# =========================================================
-
-def fetch_asset_list():
-
-    print("[INFO] FDR asset 리스트 가져오기 시작")
-
-    kr_stocks = fdr.StockListing('KRX')[['Code', 'Name']]
-
-    kr_stocks['country'] = 'KR'
-    kr_stocks['type'] = 'Stock'
-
-    kr_stocks = kr_stocks[
-        ['Code', 'Name', 'type', 'country']
-    ]
-
-    kr_stocks.columns = [
-        'ticker',
-        'name',
-        'type',
-        'country'
-    ]
-
-    print("[INFO] FDR asset 리스트 가져오기 완료")
-
-    return kr_stocks
-
-# endregion
-
-
-# =========================================================
-# region: Service
-# =========================================================
-
-def add_all_assets(con):
-
-    count = get_assets_count(con)
-
-    if count <= 0:
-
-        df = fetch_asset_list()
-
-        save_assets(con, df)
-
-    else:
-
-        print(f"[INFO] 종목 데이터 개수: {count}")
-
-# endregion
-
+from service import (
+    initialize,
+    get_accounts,
+    get_holdings,
+    get_join_data,
+    get_daily_price,
+    add_daily_price,
+    get_assets_for_dropdown,
+)
 
 # =========================================================
 # region: Main
@@ -137,79 +34,41 @@ def main(page: ft.Page):
 
     page.scroll = ft.ScrollMode.ADAPTIVE
 
-    con = duckdb.connect("data/finance.db")
+    con = get_connection()
 
-    create_table(con)
-
-    add_all_assets(con)
+    initialize(con)
+    add_daily_price(con, "005930")
 
     df = find_assets_by_keyword(con, None)
+    accounts_df = get_accounts(con)
+    holdings_df = get_holdings(con)
+    join_df = get_join_data(con)
+    price_df = get_daily_price(
+        con,
+        "005930"
+    )
+    assets_for_dropdown_df = get_assets_for_dropdown(con)
 
-    def create_rows(df):
+    def filter_assets(keyword):
+        return find_assets_by_keyword(con, keyword)
 
-        return [
-            ft.DataRow(
-                cells=[
-                    ft.DataCell(
-                        ft.Text(str(value))
-                    )
-                    for value in row
-                ]
-            )
-            for row in df.values
-        ]
-
-
-    table_assets = ft.DataTable(
-
-        columns=[
-            ft.DataColumn(ft.Text(str.upper(col)))
-            for col in df.columns
-        ],
-
-        rows=create_rows(df)
+    def change_price_ticker(ticker):
+        add_daily_price(con, ticker)
+        return get_daily_price(con, ticker)
+    
+    tab_assets = create_asset_tab(
+        df,
+        filter_assets
     )
 
-
-    def on_filter_change(e):
-
-        filtered_df = find_assets_by_keyword(
-            con,
-            e.control.value
-        )
-
-        table_assets.rows.clear()
-
-        table_assets.rows = create_rows(filtered_df)
-
-        page.update()
-
-
-    filter_input = ft.Container(
-
-        ft.TextField(
-            label="종목 검색",
-            hint_text="종목명을 입력하세요",
-            prefix_icon=ft.Icons.SEARCH,
-            on_submit=on_filter_change
-        )
+    tab_accounts = create_account_tab(accounts_df)
+    tab_holdings = create_holding_tab(holdings_df)
+    tab_prices = create_price_tab(
+        price_df,
+        assets_for_dropdown_df,
+        change_price_ticker
     )
-
-    # region [탭]
-
-    tab_assets = ft.Column(
-        expand=True,
-        scroll=ft.ScrollMode.ALWAYS,
-        controls=[
-            filter_input,
-            table_assets
-        ]
-    )
-
-    tab_accounts = ft.Text("계좌")
-    tab_holdings = ft.Text("보유")
-    tab_prices = ft.Text("시세")
-    tab_join = ft.Text("Join")
+    tab_join = create_join_tab(join_df)
 
     tabs = ft.Tabs(
         length=5,

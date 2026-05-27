@@ -136,6 +136,7 @@ dependencies = [
     { name = "flet-datatable2" },
     { name = "kaleido" },
     { name = "pandas" },
+    { name = "plotly" },
     { name = "plotly-express" },
 ]
 
@@ -143,11 +144,12 @@ dependencies = [
 requires-dist = [
     { name = "duckdb", specifier = ">=1.5.3" },
     { name = "finance-datareader", specifier = ">=0.9.202" },
-    { name = "flet", specifier = ">=0.85.2" },
+    { name = "flet", extras = ["plotly"], specifier = ">=0.85.2" },
     { name = "flet-charts", specifier = ">=0.85.2" },
     { name = "flet-datatable2", specifier = ">=0.85.2" },
     { name = "kaleido", specifier = ">=1.3.0" },
     { name = "pandas", specifier = ">=3.0.3" },
+    { name = "plotly", specifier = ">=6.7.0" },
     { name = "plotly-express", specifier = ">=0.4.1" },
 ]
 
